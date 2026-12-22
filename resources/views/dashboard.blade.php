@@ -174,7 +174,7 @@
         </section>
 
         <!-- Today, upcoming tasks, and calendar -->
-        <section class="grid gap-4 lg:grid-cols-3" aria-label="Tasks and calendar">
+        <section class="mobile-deferred-section grid gap-4 lg:grid-cols-3" aria-label="Tasks and calendar">
             <article class="card flex min-w-0 flex-col p-4 sm:p-5">
                 <div class="flex items-center justify-between gap-3">
                     <div>
@@ -308,7 +308,7 @@
         </section>
 
         <!-- Project progress and upcoming subscriptions -->
-        <section class="grid gap-4 lg:grid-cols-2" aria-label="Projects and subscriptions">
+        <section class="mobile-deferred-section grid gap-4 lg:grid-cols-2" aria-label="Projects and subscriptions">
             <article class="card min-w-0 p-4 sm:p-5">
                 <div class="flex items-center justify-between gap-3">
                     <div>
@@ -400,7 +400,7 @@
         </section>
 
         <!-- Finance and recent notes -->
-        <section class="grid gap-4 xl:grid-cols-12" aria-label="Finance and recent notes">
+        <section class="mobile-deferred-section grid gap-4 xl:grid-cols-12" aria-label="Finance and recent notes">
             <article class="card min-w-0 p-4 sm:p-5 xl:col-span-8" aria-labelledby="cashflow-heading">
                 <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                     <div>

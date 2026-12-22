@@ -108,6 +108,7 @@ window.Alpine = Alpine;
 Alpine.start();
 
 const chartRegistry = new Map();
+let chartModulePromise;
 const readToken = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 const createFinanceChart = (Chart, canvas) => {
@@ -221,24 +222,47 @@ const createFinanceChart = (Chart, canvas) => {
     return chart;
 };
 
-const initCharts = async () => {
+const loadChart = async (canvas) => {
+    try {
+        chartModulePromise ??= import('chart.js').then(({ Chart, BarController, BarElement, CategoryScale, LinearScale, Legend, Tooltip }) => {
+            Chart.register(BarController, BarElement, CategoryScale, LinearScale, Legend, Tooltip);
+
+            return Chart;
+        });
+        const Chart = await chartModulePromise;
+
+        createFinanceChart(Chart, canvas);
+    } catch {
+        // The text/table equivalent remains available if the chart bundle cannot load.
+        canvas.closest('div')?.classList.add('hidden');
+    }
+};
+
+const initCharts = () => {
     const canvases = Array.from(document.querySelectorAll('canvas[data-chart="finance-months"]'));
 
     if (canvases.length === 0) {
         return;
     }
 
-    try {
-        const module = await import('chart.js/auto');
-        const Chart = module.Chart ?? module.default;
+    if (!('IntersectionObserver' in window)) {
+        canvases.forEach((canvas) => void loadChart(canvas));
 
-        canvases.forEach((canvas) => createFinanceChart(Chart, canvas));
-    } catch (error) {
-        // The text/table equivalent remains available if the chart bundle cannot load.
-        canvases.forEach((canvas) => {
-            canvas.closest('div')?.classList.add('hidden');
-        });
+        return;
     }
+
+    const observer = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+            if (!entry.isIntersecting) {
+                return;
+            }
+
+            observer.unobserve(entry.target);
+            void loadChart(entry.target);
+        });
+    }, { rootMargin: '240px 0px' });
+
+    canvases.forEach((canvas) => observer.observe(canvas));
 };
 
 window.addEventListener('dayflow:theme-changed', () => {

@@ -1,5 +1,12 @@
 @import 'tailwindcss';
 
+@media (max-width: 639px) {
+    .mobile-deferred-section {
+        content-visibility: auto;
+        contain-intrinsic-size: auto 64rem;
+    }
+}
+
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
 

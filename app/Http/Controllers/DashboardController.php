@@ -48,32 +48,49 @@ class DashboardController extends Controller
             $financeMonths[$month] = Carbon::createFromDate(2000, $month, 1, 'Asia/Jakarta')->format('F');
         }
 
-        $incomeThisMonth = Decimal::formatMinor(Decimal::toMinor((string) $user->transactions()
-            ->where('type', TransactionType::Income->value)
+        $monthlyTransactions = $user->transactions()
             ->whereDate('occurred_on', '>=', $financeMonthStart->toDateString())
             ->whereDate('occurred_on', '<=', $financeMonthEnd->toDateString())
-            ->sum('amount')));
+            ->select([])
+            ->selectRaw(
+                'COALESCE(SUM(CASE WHEN type = ? THEN amount ELSE 0 END), 0) as income,
+                COALESCE(SUM(CASE WHEN type = ? THEN amount ELSE 0 END), 0) as expense',
+                [TransactionType::Income->value, TransactionType::Expense->value]
+            )
+            ->first();
 
-        $expenseThisMonth = Decimal::formatMinor(Decimal::toMinor((string) $user->transactions()
-            ->where('type', TransactionType::Expense->value)
-            ->whereDate('occurred_on', '>=', $financeMonthStart->toDateString())
-            ->whereDate('occurred_on', '<=', $financeMonthEnd->toDateString())
-            ->sum('amount')));
+        $incomeThisMonth = Decimal::formatMinor(Decimal::toMinor((string) $monthlyTransactions->income));
+        $expenseThisMonth = Decimal::formatMinor(Decimal::toMinor((string) $monthlyTransactions->expense));
 
-        $taskStatusCounts = $user->tasks()
-            ->select('status')
-            ->selectRaw('COUNT(*) as total')
-            ->groupBy('status')
-            ->pluck('total', 'status');
+        $taskSummary = $user->tasks()
+            ->select([])
+            ->selectRaw(
+                'COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as todo_count,
+                COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as in_progress_count,
+                COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as completed_count,
+                COALESCE(SUM(CASE WHEN status != ? AND due_on < ? THEN 1 ELSE 0 END), 0) as overdue_count,
+                COALESCE(SUM(CASE WHEN status != ? AND due_on = ? THEN 1 ELSE 0 END), 0) as due_today_count,
+                COALESCE(SUM(CASE WHEN status != ? AND due_on > ? AND due_on <= ? THEN 1 ELSE 0 END), 0) as upcoming_count',
+                [
+                    TaskStatus::Todo->value,
+                    TaskStatus::InProgress->value,
+                    TaskStatus::Done->value,
+                    TaskStatus::Done->value,
+                    $today->toDateString(),
+                    TaskStatus::Done->value,
+                    $today->toDateString(),
+                    TaskStatus::Done->value,
+                    $today->toDateString(),
+                    $lookahead->toDateString(),
+                ]
+            )
+            ->first();
 
-        $todoTasks = (int) ($taskStatusCounts[TaskStatus::Todo->value] ?? 0);
-        $inProgressTasks = (int) ($taskStatusCounts[TaskStatus::InProgress->value] ?? 0);
-        $completedTasks = (int) ($taskStatusCounts[TaskStatus::Done->value] ?? 0);
+        $todoTasks = (int) $taskSummary->todo_count;
+        $inProgressTasks = (int) $taskSummary->in_progress_count;
+        $completedTasks = (int) $taskSummary->completed_count;
         $openTasks = $todoTasks + $inProgressTasks;
-        $overdueTasks = $user->tasks()
-            ->where('status', '!=', TaskStatus::Done->value)
-            ->whereDate('due_on', '<', $today->toDateString())
-            ->count();
+        $overdueTasks = (int) $taskSummary->overdue_count;
 
         $tasksDueToday = $user->tasks()
             ->with('project:id,title')
@@ -82,10 +99,7 @@ class DashboardController extends Controller
             ->orderBy('id')
             ->limit(5)
             ->get();
-        $tasksDueTodayCount = $user->tasks()
-            ->where('status', '!=', TaskStatus::Done->value)
-            ->whereDate('due_on', $today->toDateString())
-            ->count();
+        $tasksDueTodayCount = (int) $taskSummary->due_today_count;
 
         $upcomingTasks = $user->tasks()
             ->with('project:id,title')
@@ -95,11 +109,7 @@ class DashboardController extends Controller
             ->orderBy('due_on')
             ->limit(5)
             ->get();
-        $upcomingTasksCount = $user->tasks()
-            ->where('status', '!=', TaskStatus::Done->value)
-            ->whereDate('due_on', '>', $today->toDateString())
-            ->whereDate('due_on', '<=', $lookahead->toDateString())
-            ->count();
+        $upcomingTasksCount = (int) $taskSummary->upcoming_count;
 
         $activeProjects = $user->projects()
             ->where('status', ProjectStatus::Active->value)
