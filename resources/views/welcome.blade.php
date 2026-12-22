@@ -83,6 +83,10 @@
                     @endforeach
                 </section>
             </main>
+
+            <footer class="mx-auto w-full max-w-6xl px-4 py-5 text-center text-xs text-ink-muted sm:px-6 lg:px-8">
+                Dikembangkan oleh <span class="font-medium">Ilham Hilmi Hilmawan</span>
+            </footer>
         </div>
     </body>
 </html>
