@@ -7,6 +7,7 @@ use App\Models\FinanceCategory;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class FrontendLayoutTest extends TestCase
@@ -39,6 +40,29 @@ class FrontendLayoutTest extends TestCase
             ->assertSee('aria-label="Open navigation"', false)
             ->assertSee('aria-label="Toggle color theme"', false)
             ->assertSee('aria-label="Account menu"', false);
+    }
+
+    public function test_authenticated_pages_show_the_same_jakarta_date_and_clock_in_the_navbar(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-22 19:20:57', 'Asia/Jakarta'));
+
+        try {
+            $user = User::factory()->create();
+            $this->actingAs($user)
+                ->get('/dashboard')
+                ->assertOk()
+                ->assertSee('Tuesday, 22 December 2026')
+                ->assertSee('19:20:57 WIB')
+                ->assertSee('aria-label="Current time in Jakarta"', false);
+
+            $this->get(route('finance.transactions.index'))
+                ->assertOk()
+                ->assertSee('Tuesday, 22 December 2026')
+                ->assertSee('19:20:57 WIB')
+                ->assertSee('aria-label="Current time in Jakarta"', false);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     public function test_session_status_is_rendered_as_a_dismissible_toast(): void

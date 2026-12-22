@@ -4,6 +4,7 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="{{ csrf_token() }}">
+        <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
 
         <title>{{ $title ?? config('app.name', 'Dayflow') }}</title>
 
@@ -40,7 +41,7 @@
 
         <div class="lg:pl-64">
             <!-- Topbar -->
-            <header class="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-surface/85 px-4 backdrop-blur sm:px-6 lg:px-8">
+            <header class="sticky top-0 z-20 flex min-h-16 items-center gap-3 border-b border-line bg-surface/85 px-4 py-2 backdrop-blur sm:px-6 lg:px-8">
                 <button
                     type="button"
                     class="inline-flex h-8 w-8 items-center justify-center rounded-md bg-surface-muted text-ink-muted transition hover:bg-surface-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-surface lg:hidden"
@@ -53,14 +54,36 @@
                     <x-icon name="menu" class="h-5 w-5" />
                 </button>
 
-                <div class="min-w-0 flex-1">
-                    @if (isset($header))
-                        {{ $header }}
-                    @else
-                        <span class="truncate text-sm font-semibold tracking-tight text-ink">
-                            {{ trim(explode(' · ', $title ?? 'Dashboard')[0]) }}
-                        </span>
-                    @endif
+                @php($navbarNow = now('Asia/Jakarta'))
+                <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                    <p class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-accent-soft px-2.5 py-0.5 text-[10px] font-semibold text-accent-soft-ink sm:text-[11px]">
+                        <x-icon name="calendar" class="h-3 w-3" />
+                        <time datetime="{{ $navbarNow->toDateString() }}">{{ $navbarNow->format('l, j F Y') }}</time>
+                    </p>
+                    <p class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface-muted px-2.5 py-0.5 text-[10px] font-semibold text-ink-muted sm:text-[11px]">
+                        <x-icon name="clock" class="h-3 w-3" />
+                        <time
+                            datetime="{{ $navbarNow->toIso8601String() }}"
+                            aria-label="Current time in Jakarta"
+                            x-data="{
+                                time: @js($navbarNow->format('H:i:s')),
+                                init() {
+                                    this.updateTime();
+                                    setInterval(() => this.updateTime(), 1000);
+                                },
+                                updateTime() {
+                                    this.time = new Date().toLocaleTimeString('en-GB', {
+                                        timeZone: 'Asia/Jakarta',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                        second: '2-digit',
+                                        hourCycle: 'h23',
+                                    });
+                                },
+                            }"
+                            x-text="time + ' WIB'"
+                        >{{ $navbarNow->format('H:i:s') }} WIB</time>
+                    </p>
                 </div>
 
                 <x-theme-toggle />
@@ -69,7 +92,7 @@
                     <x-slot name="trigger">
                         <button
                             type="button"
-                            class="flex items-center gap-2.5 rounded-full bg-surface-muted p-1 pe-2 text-start transition hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                            class="flex items-center gap-2.5 text-start transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                             aria-label="Account menu"
                             aria-haspopup="menu"
                             :aria-expanded="open"
@@ -112,7 +135,7 @@
             </main>
 
             <footer class="mx-auto w-full max-w-7xl px-4 pb-6 text-center text-xs text-ink-muted sm:px-6 lg:px-8">
-                @2026 Credit | <span class="font-medium text-ink-muted">Ilham Hilmi Hilmawan</span>
+                <p class="text-sm text-brand-200">&copy; {{ date('Y') }} Dayflow | Ilham Hilmi Hilmawan</p>
             </footer>
         </div>
 

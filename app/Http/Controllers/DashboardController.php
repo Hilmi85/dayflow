@@ -18,25 +18,61 @@ class DashboardController extends Controller
     public function __invoke(Request $request): View
     {
         $user = $request->user();
-        $today = Carbon::now()->startOfDay();
+        $now = Carbon::now('Asia/Jakarta');
+        $today = $now->copy()->startOfDay();
         $monthStart = $today->copy()->startOfMonth();
         $monthEnd = $today->copy()->endOfMonth();
         $lookahead = $today->copy()->addDays(7);
+        $calendarStart = $monthStart->copy()->startOfWeek(Carbon::MONDAY);
+        $calendarEnd = $monthEnd->copy()->endOfWeek(Carbon::SUNDAY);
+
+        $firstTransactionDate = $user->transactions()->min('occurred_on');
+        $firstFinanceYear = $firstTransactionDate
+            ? min(Carbon::parse((string) $firstTransactionDate, 'Asia/Jakarta')->year, $now->year)
+            : $now->year;
+        $financeYears = range($now->year, $firstFinanceYear, -1);
+        $requestedMonth = filter_var($request->query('month'), FILTER_VALIDATE_INT);
+        $requestedYear = filter_var($request->query('year'), FILTER_VALIDATE_INT);
+        $financeMonth = is_int($requestedMonth) && $requestedMonth >= 1 && $requestedMonth <= 12
+            ? $requestedMonth
+            : $now->month;
+        $financeYear = is_int($requestedYear) && in_array($requestedYear, $financeYears, true)
+            ? $requestedYear
+            : $now->year;
+        $financeMonthStart = Carbon::createFromDate($financeYear, $financeMonth, 1, 'Asia/Jakarta')->startOfMonth();
+        $financeMonthEnd = $financeMonthStart->copy()->endOfMonth();
+        $financeMonthLabel = $financeMonthStart->format('F Y');
+        $financeMonths = [];
+
+        for ($month = 1; $month <= 12; $month++) {
+            $financeMonths[$month] = Carbon::createFromDate(2000, $month, 1, 'Asia/Jakarta')->format('F');
+        }
 
         $incomeThisMonth = Decimal::formatMinor(Decimal::toMinor((string) $user->transactions()
             ->where('type', TransactionType::Income->value)
-            ->whereDate('occurred_on', '>=', $monthStart->toDateString())
-            ->whereDate('occurred_on', '<=', $monthEnd->toDateString())
+            ->whereDate('occurred_on', '>=', $financeMonthStart->toDateString())
+            ->whereDate('occurred_on', '<=', $financeMonthEnd->toDateString())
             ->sum('amount')));
 
         $expenseThisMonth = Decimal::formatMinor(Decimal::toMinor((string) $user->transactions()
             ->where('type', TransactionType::Expense->value)
-            ->whereDate('occurred_on', '>=', $monthStart->toDateString())
-            ->whereDate('occurred_on', '<=', $monthEnd->toDateString())
+            ->whereDate('occurred_on', '>=', $financeMonthStart->toDateString())
+            ->whereDate('occurred_on', '<=', $financeMonthEnd->toDateString())
             ->sum('amount')));
 
-        $openTasks = $user->tasks()
+        $taskStatusCounts = $user->tasks()
+            ->select('status')
+            ->selectRaw('COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $todoTasks = (int) ($taskStatusCounts[TaskStatus::Todo->value] ?? 0);
+        $inProgressTasks = (int) ($taskStatusCounts[TaskStatus::InProgress->value] ?? 0);
+        $completedTasks = (int) ($taskStatusCounts[TaskStatus::Done->value] ?? 0);
+        $openTasks = $todoTasks + $inProgressTasks;
+        $overdueTasks = $user->tasks()
             ->where('status', '!=', TaskStatus::Done->value)
+            ->whereDate('due_on', '<', $today->toDateString())
             ->count();
 
         $tasksDueToday = $user->tasks()
@@ -46,6 +82,10 @@ class DashboardController extends Controller
             ->orderBy('id')
             ->limit(5)
             ->get();
+        $tasksDueTodayCount = $user->tasks()
+            ->where('status', '!=', TaskStatus::Done->value)
+            ->whereDate('due_on', $today->toDateString())
+            ->count();
 
         $upcomingTasks = $user->tasks()
             ->with('project:id,title')
@@ -55,10 +95,24 @@ class DashboardController extends Controller
             ->orderBy('due_on')
             ->limit(5)
             ->get();
+        $upcomingTasksCount = $user->tasks()
+            ->where('status', '!=', TaskStatus::Done->value)
+            ->whereDate('due_on', '>', $today->toDateString())
+            ->whereDate('due_on', '<=', $lookahead->toDateString())
+            ->count();
 
         $activeProjects = $user->projects()
             ->where('status', ProjectStatus::Active->value)
             ->count();
+
+        $activeProjectList = $user->projects()
+            ->where('status', ProjectStatus::Active->value)
+            ->select(['id', 'title', 'deadline', 'updated_at'])
+            ->withCount('tasks')
+            ->withCount(['tasks as done_tasks_count' => fn ($query) => $query->where('status', TaskStatus::Done->value)])
+            ->orderByDesc('updated_at')
+            ->limit(4)
+            ->get();
 
         $activeSubscriptions = $user->subscriptions()
             ->where('is_active', true)
@@ -71,11 +125,39 @@ class DashboardController extends Controller
             ->orderBy('next_payment_on')
             ->get();
 
-        $cashflowStart = $today->copy()->subMonths(5)->startOfMonth();
+        $calendarTaskCounts = $user->tasks()
+            ->where('status', '!=', TaskStatus::Done->value)
+            ->whereBetween('due_on', [$calendarStart->toDateString(), $calendarEnd->toDateString()])
+            ->selectRaw('due_on, COUNT(*) as total')
+            ->groupBy('due_on')
+            ->pluck('total', 'due_on');
+
+        $calendarSubscriptionCounts = $user->subscriptions()
+            ->where('is_active', true)
+            ->whereBetween('next_payment_on', [$calendarStart->toDateString(), $calendarEnd->toDateString()])
+            ->selectRaw('next_payment_on, COUNT(*) as total')
+            ->groupBy('next_payment_on')
+            ->pluck('total', 'next_payment_on');
+
+        $calendarDays = [];
+
+        for ($day = $calendarStart->copy(); $day->lte($calendarEnd); $day->addDay()) {
+            $dateKey = $day->toDateString();
+
+            $calendarDays[] = [
+                'date' => $day->copy(),
+                'isCurrentMonth' => $day->month === $today->month && $day->year === $today->year,
+                'isToday' => $day->isSameDay($today),
+                'taskCount' => (int) ($calendarTaskCounts[$dateKey] ?? 0),
+                'subscriptionCount' => (int) ($calendarSubscriptionCounts[$dateKey] ?? 0),
+            ];
+        }
+
+        $cashflowStart = $financeMonthStart->copy()->subMonths(5)->startOfMonth();
         $cashflowBuckets = [];
 
         for ($i = 5; $i >= 0; $i--) {
-            $month = $today->copy()->startOfMonth()->subMonths($i);
+            $month = $financeMonthStart->copy()->subMonths($i);
             $cashflowBuckets[$month->format('Y-m')] = [
                 'label' => $month->format('M Y'),
                 'income' => 0,
@@ -85,7 +167,7 @@ class DashboardController extends Controller
 
         $cashflowTransactions = $user->transactions()
             ->whereDate('occurred_on', '>=', $cashflowStart->toDateString())
-            ->whereDate('occurred_on', '<=', $monthEnd->toDateString())
+            ->whereDate('occurred_on', '<=', $financeMonthEnd->toDateString())
             ->get(['type', 'amount', 'occurred_on']);
 
         foreach ($cashflowTransactions as $transaction) {
@@ -109,17 +191,32 @@ class DashboardController extends Controller
         return view('dashboard', [
             'today' => $today,
             'cashflowSeries' => $cashflowSeries,
+            'financeMonth' => $financeMonth,
+            'financeMonthLabel' => $financeMonthLabel,
+            'financeMonths' => $financeMonths,
+            'financeYear' => $financeYear,
+            'financeYears' => $financeYears,
+            'calendarDays' => $calendarDays,
+            'calendarMonth' => $monthStart,
             'dueSoonSubscriptions' => $dueSoonSubscriptions,
-            'greeting' => $this->greeting(Carbon::now()),
+            'greeting' => $this->greeting($now),
+            'now' => $now,
             'incomeThisMonth' => $incomeThisMonth,
             'expenseThisMonth' => $expenseThisMonth,
             'balanceThisMonth' => Decimal::formatMinor(
                 Decimal::toMinor($incomeThisMonth) - Decimal::toMinor($expenseThisMonth)
             ),
             'openTasks' => $openTasks,
+            'todoTasks' => $todoTasks,
+            'inProgressTasks' => $inProgressTasks,
+            'completedTasks' => $completedTasks,
+            'overdueTasks' => $overdueTasks,
             'tasksDueToday' => $tasksDueToday,
+            'tasksDueTodayCount' => $tasksDueTodayCount,
             'upcomingTasks' => $upcomingTasks,
+            'upcomingTasksCount' => $upcomingTasksCount,
             'activeProjects' => $activeProjects,
+            'activeProjectList' => $activeProjectList,
             'activeSubscriptions' => $activeSubscriptions,
             'recentNotes' => $user->notes()->latest('updated_at')->limit(4)->get(),
         ]);
